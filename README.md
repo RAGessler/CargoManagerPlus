@@ -2,7 +2,7 @@
 
 ![The new cargo panel beside a view into the hold of a C-75 loaded with a tank and smaller vehicles](images/main.jpg)
 
-A Nuclear Option mod that replaces the game's cargo menu with a searchable, sortable panel, and lets you remove single items from the hold.
+A Nuclear Option mod that replaces the game's cargo menu with a searchable, sortable panel, lets you remove single items from the hold, and lets you choose the drop order by dragging them.
 
 The game's own menu, for comparison:
 
@@ -15,17 +15,18 @@ The game's own menu, for comparison:
 - **Sort** by clicking the Unit, Mass or Stock/Price column header. Click again to reverse.
 - **Add** a unit by clicking its row. The list shows every unit the hold could take when empty, using the game's own rules. Units that cannot be added right now, for lack of weight, floor space or stock, are dimmed. A mass in orange means the unit is too heavy for the weight left.
 - **Remove** a single unit by clicking its box in the hold layout, or with the − button in the Loaded list. The + button there adds another of the same unit. "Clear all" still empties the hold.
-- **See the hold** from above, to scale, with the nose to the right and every loaded unit in its place.
+- **See the hold** from above, to scale, with the nose to the right and every loaded unit in its place. The number on each box is its place in the drop order.
+- **Choose the drop order** by dragging boxes in the hold layout. Units nearest the tail drop first. See [Drop order](#drop-order).
 - **See a unit's stats** by resting the pointer on it for a second, in the list, in Loaded or in the hold: top speed, armor, capture strength, radar range, weapons with their range, how the game rates it against each kind of target, and its encyclopedia description. With Cargo Purchase installed it shows the price too. This works for dimmed units as well.
   - Top speeds are lower than in the game's encyclopedia, which shows vehicles 3.6 times too fast.
 - **Look into the hold** while managing cargo. The [MC-260 Chimera](https://github.com/Aryx3D/Aryx-MC260-Chimera) mod and the UH-90's front and rear bays have this view already. This adds it to the C-75, the VL-49 and the UH-90's full bay. Turn it off with `HoldCamera`.
-- The panel takes the place of the game's cargo menu. Drag it by its title bar, and it remembers where you put it. It stays above the loadout row, so the Manage Cargo button is always in reach.
+- The panel takes the place of the game's cargo menu. Drag it by its title bar, and it remembers where you put it. It stays above the loadout row, so the Manage Cargo button is always in reach. In multiplayer it opens behind the chat and kill feed: click it to bring it in front. Opening the chat puts it behind again.
 
 The last column shows how many of each vehicle the base has left, or "no limit" for supplies and in missions with unlimited cargo. With the Cargo Purchase mod installed it shows each unit's price instead. In the mission editor it shows the unit's value.
 
-Hover a box in the hold layout to see what a click removes:
+Hover a box in the hold layout to see when it drops. A click removes it:
 
-![A unit in the hold layout highlighted in red, with the hint "Click to remove this FGA-57 Anvil"](images/remove.jpg)
+![The Type-12 MBT highlighted in red in the hold layout, with the hint "drop 5 of 9"](images/remove.jpg)
 
 Rest the pointer on a unit for its stats. This is the VL-49's hold:
 
@@ -36,6 +37,16 @@ Search narrows the list as you type:
 ![Typing "Spear" leaves only the Spearhead MBT](images/search.jpg)
 
 In the column headers, an up arrow means smallest (or A) first and a down arrow means largest (or Z) first.
+
+## Drop order
+
+Drag a box toward the tail to drop that unit sooner, or toward the nose to drop it later. The yellow spot shows where it will land, and the other boxes and their numbers move to show what letting go would do. Pull a box past the tail to drop it as soon as possible.
+
+![Dragging the Type-12 MBT in the hold layout: a yellow spot shows where it lands, and every box shows its new drop number](images/drag.jpg)
+
+The game packs the hold itself, in load order, and always drops the unit whose centre is nearest the tail. The mod only picks the load order, so a box can only go where some load order puts it. If a unit can only have certain places in the drop order, the hint says which. With large mixed loads there are too many load orders to try them all, so the mod tries a selection of them and leaves that hint out.
+
+The order is set before takeoff and cannot be changed in flight.
 
 ## Categories
 
@@ -55,7 +66,7 @@ Categories only change what this panel lists. They do not change the units.
 
 ## Client side only
 
-The mod adds and removes cargo through the same calls as the game's own Add and Clear buttons, before the aircraft spawns. Nothing new is sent over the network, so it works in multiplayer whether or not the host has it.
+The mod adds and removes cargo through the same calls as the game's own Add and Clear buttons, before the aircraft spawns. Changing the drop order loads the same units again in another order. Nothing new is sent over the network, so it works in multiplayer whether or not the host has it.
 
 Removing one unit empties the hold and loads the others again. The game packs cargo in load order, so the boxes may move around. In the rare case that the rest no longer fits, nothing is removed and the BepInEx log says so.
 
@@ -98,6 +109,9 @@ No SDK needed. The script checks that the game members the mod uses still exist,
 13. Rest the pointer on a unit in the list, in Loaded and in the hold: an info card opens beside the panel, fully on screen, and closes when you move away. The LCV25 AT is listed under Light with a top speed of 100km/h.
 14. Click Manage Cargo on the C-75, the VL-49 (each bay) and the UH-90 (each bay): the camera looks into the hold through the ramp. Click it again: the camera goes back outside. Turn `HoldCamera` off and reopen the menu: the C-75 and VL-49 stay in the outside view.
 15. In multiplayer as a client, load and remove cargo, then take off: the host accepts it.
+16. Load several different units and drag a box toward the tail: the others move, the numbers change, and it lands on the yellow spot. Take off and drop the cargo: it drops in the numbered order.
+17. Click boxes quickly: each click removes a unit and none starts a drag.
+18. In multiplayer with messages over the panel, click the panel: it comes in front and works as normal. Open the chat: the panel goes behind it.
 
 ## AI assistance
 

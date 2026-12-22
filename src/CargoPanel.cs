@@ -23,8 +23,9 @@ internal class CargoPanel : MonoBehaviour
         internal T this[CargoManagerUI owner] { get { return (T)info.GetValue(owner); } }
     }
 
-    private const float Width = 380f;
-    private const float HoldLength = 300f, HoldWidth = 112f; // the most room the hold layout may take
+    private const float Width = 460f;
+    private const float EndWidth = 14f; // room for TAIL and NOSE beside the hold layout
+    private const float HoldLength = Width - 16f - 2f * EndWidth, HoldWidth = 142f; // the most room the hold layout may take
     private const float MassCol = 70f, InfoCol = 74f, ActCol = 26f, CountCol = 34f;
     private const string AirdropMark = "<color=#7fcf9f>^</color> ";
 
@@ -50,12 +51,26 @@ internal class CargoPanel : MonoBehaviour
     private Button airdropButton, roomButton, clearButton;
     private TMP_InputField searchField;
     private bool dirty = true, placed;
+    private Canvas front; // only while the panel is in front of the chat and kill feed
+    private ChatBox chat;
+    private bool chatOpen;
     private InfoCard card;
     private UnitDefinition infoUnit, infoShown; // under the pointer, and on the card
     private bool infoLeaving, infoSettle;
     private float infoAt;
     private InfoMode infoMode;
     private string hint = "";
+
+    // The boxes in the hold, and the one being dragged with the layouts it can lead to.
+    private RectTransform floor;
+    private readonly List<HoldBox> boxes = new List<HoldBox>();
+    private HoldBox dragged;
+    private HoldLayouts layouts;
+    private HoldLayout landing;
+    private List<UnitDefinition> dragTypes; // the units layouts writes as 'A', 'B' and so on
+    private RectTransform ghost;
+    private Vector2 grab;
+    private string choices; // which drops the dragged unit can have, if not all
 
     internal static CargoPanel Attach(CargoManagerUI cui)
     {
@@ -80,7 +95,8 @@ internal class CargoPanel : MonoBehaviour
         if (hintLabel != null) hintLabel.text = hint.Length > 0 ? hint : DefaultHint;
     }
 
-    private const string DefaultHint = "Click to add, click a hold box to remove, hover for info. Dimmed: does not fit. Orange: too heavy.  " + AirdropMark + "airdroppable";
+    private const string DefaultHint = "Click to add. Drag a box in the hold to move it, click it to remove it. <color=#ffd27f>Numbers</color>: drop order, nearest the tail first. "
+        + "Dimmed: does not fit. Orange: too heavy. " + AirdropMark + "airdroppable";
 
     private void OnEnable()
     {
@@ -90,9 +106,8 @@ internal class CargoPanel : MonoBehaviour
 
     private void OnDisable()
     {
-        if (card != null) card.Hide();
-        infoUnit = infoShown = null;
-        infoLeaving = false;
+        if (card != null) HideCard();
+        StopDrag();
     }
 
     private void OnDestroy()
@@ -103,7 +118,8 @@ internal class CargoPanel : MonoBehaviour
     private void LateUpdate()
     {
         if (root == null) return;
-        if (dirty)
+        // Boxes are rebuilt on a refresh, so it waits while one is being dragged.
+        if (dirty && dragged == null)
         {
             dirty = false;
             try { Refresh(); }
@@ -112,8 +128,10 @@ internal class CargoPanel : MonoBehaviour
         if (!placed)
         {
             placed = true;
+            Lower(); // each time the menu opens it starts behind the messages, so they can be read
             Place();
         }
+        UpdateFront();
         UpdateInfo();
     }
 
@@ -191,15 +209,59 @@ internal class CargoPanel : MonoBehaviour
         hold = Ui.Make("Hold", root);
         Ui.Size(hold, -1, HoldWidth, 1, 0);
 
-        ScrollRect manifestScroll;
-        manifest = Ui.Scroll(root, out manifestScroll);
-        Ui.Size(manifestScroll, -1, 80, 1, 1f);
+        manifest = Ui.Scroll(root, out scroll);
+        Ui.Size(scroll, -1, 80, 1, 1f);
 
         hintLabel = Ui.Label(root, DefaultHint, 11, Ui.Dim, TextAlignmentOptions.MidlineLeft);
         hintLabel.textWrappingMode = TextWrappingModes.Normal;
-        Ui.Size(hintLabel, -1, 30, 1, 0);
+        hintLabel.enableAutoSizing = true;
+        hintLabel.fontSizeMin = 8;
+        hintLabel.fontSizeMax = 11;
+        Ui.Size(hintLabel, -1, 36, 1, 0);
 
-        card = new InfoCard(cui.transform, root);
+        card = new InfoCard(root, root); // inside the panel, so it comes to the front with it
+    }
+
+    // ---------- in front of the messages ----------
+
+    // Chat and the kill feed are on a canvas of their own that covers this menu and takes its clicks.
+    // A click anywhere on the panel, even on a message over it, brings the panel in front of them.
+    // This runs in LateUpdate, after the event system, so that click still reaches the button it was on.
+    private void UpdateFront()
+    {
+        bool wasOpen = chatOpen;
+        chatOpen = chat != null && chat.isActiveAndEnabled;
+        // Opening the chat puts the panel back, or it would cover what is being typed.
+        if (front != null && chatOpen && !wasOpen) Lower();
+        else if (front == null && Input.GetMouseButtonDown(0)
+            && RectTransformUtility.RectangleContainsScreenPoint(root, Input.mousePosition, null)) Raise();
+    }
+
+    private void Raise()
+    {
+        GameplayUI ui = SceneSingleton<GameplayUI>.i;
+        Canvas below = root.GetComponentInParent<Canvas>();
+        if (ui == null || ui.chatCanvas == null || below == null) return;
+        if (chat == null) chat = ui.chatCanvas.GetComponentInChildren<ChatBox>(true);
+        chatOpen = chat != null && chat.isActiveAndEnabled;
+        front = root.gameObject.AddComponent<Canvas>();
+        front.additionalShaderChannels = below.rootCanvas.additionalShaderChannels;
+        front.overrideSorting = true;
+        // Just above the messages. The map and the pause menu are higher and stay on top.
+        front.sortingOrder = Mathf.Max(ui.chatCanvas.sortingOrder, below.rootCanvas.sortingOrder) + 1;
+        root.gameObject.AddComponent<GraphicRaycaster>();
+    }
+
+    private void Lower()
+    {
+        if (front == null) return;
+        StopDrag();
+        // Switched off and on, so everything on the panel finds its way back to the game's canvas.
+        root.gameObject.SetActive(false);
+        DestroyImmediate(root.GetComponent<GraphicRaycaster>()); // needs the canvas, so it goes first
+        DestroyImmediate(front);
+        front = null;
+        root.gameObject.SetActive(true);
     }
 
     // Saved offsets are measured from here: just right of the game's hidden window.
@@ -253,6 +315,7 @@ internal class CargoPanel : MonoBehaviour
         massLabel.text = UnitConverter.WeightReading(cargo.currentMass) + " / " + UnitConverter.WeightReading(cargo.CargoLimits.massLimit);
         Ui.Tint(airdropButton, airdropOnly ? Ui.Accent : Ui.RowBg);
         Ui.Tint(roomButton, roomOnly ? Ui.Accent : Ui.RowBg);
+        SetHint(hint);
 
         // Everything this hold could take when empty is listed. What cannot be added right now is dimmed.
         List<UnitDefinition> all = Loadable(cargo, 0f, new Dictionary<VehicleDefinition, int>());
@@ -304,7 +367,7 @@ internal class CargoPanel : MonoBehaviour
 
     private void UpdateInfo()
     {
-        if (infoUnit == null) return;
+        if (infoUnit == null || dragged != null) return;
         if (infoLeaving)
         {
             if (Time.unscaledTime < infoAt) return;
@@ -321,6 +384,13 @@ internal class CargoPanel : MonoBehaviour
             infoSettle = false;
             card.Place();
         }
+    }
+
+    private void HideCard()
+    {
+        card.Hide();
+        infoUnit = infoShown = null;
+        infoLeaving = false;
     }
 
     private void FillCard()
@@ -442,47 +512,101 @@ internal class CargoPanel : MonoBehaviour
     private void BuildHold(UnitCargo cargo)
     {
         Ui.ClearChildren(hold);
+        boxes.Clear();
         Vector3 size = cargo.CargoLimits.dimensions;
         if (size.x <= 0 || size.z <= 0) return;
-        float scale = Mathf.Min(HoldLength / size.z, HoldWidth / size.x);
+        float scale = Scale(size);
 
         RectTransform border = Ui.Make("Border", hold);
         Middle(border, Vector2.zero, new Vector2(size.z, size.x) * scale);
         Ui.Background(border, Ui.Dim).raycastTarget = false;
-        RectTransform floor = Ui.Make("Floor", border);
-        Ui.Stretch(floor, 1, 1, 1, 1);
-        Ui.Background(floor, Ui.FieldBg).raycastTarget = false;
-        EndLabel("TAIL", TextAlignmentOptions.MidlineLeft);
-        EndLabel("NOSE", TextAlignmentOptions.MidlineRight);
+        RectTransform inside = Ui.Make("Floor", border);
+        Ui.Stretch(inside, 1, 1, 1, 1);
+        Ui.Background(inside, Ui.FieldBg).raycastTarget = false;
+        floor = border;
+        EndLabel("TAIL", 0f);
+        EndLabel("NOSE", 1f);
 
         IReadOnlyList<UnitDefinition> units;
         IReadOnlyList<Rect> rects;
         if (!cargo.TryGetCargoRects(out units, out rects)) return;
+        int[] drops = HoldLayouts.Drops(rects, size.z);
         for (int i = 0; i < units.Count && i < rects.Count; i++)
         {
             UnitDefinition def = units[i];
             int index = i;
-            // The game measures x to the right and y to the nose, from the hold's rear left corner.
-            Vector2 at = rects[i].center + cargo.centeringOffset - new Vector2(size.x, size.z) * 0.5f;
             RectTransform box = Ui.Make(def.unitName, border);
-            Middle(box, new Vector2(at.y, -at.x) * scale,
-                new Vector2(rects[i].height, rects[i].width) * scale - new Vector2(2, 2));
             HoverInfo.Hook(box, this, def);
             HoldBox hint = box.gameObject.AddComponent<HoldBox>();
             hint.Panel = this;
             hint.UnitName = def.unitName;
             Button b = Ui.Button(box, Ui.BoxBg, () => RemoveAt(index));
-            ColorBlock colors = b.colors;
-            colors.highlightedColor = Ui.Danger;
-            b.colors = colors;
 
-            TextMeshProUGUI label = Ui.Label(box, def.unitName, 12, Ui.Text, TextAlignmentOptions.Center);
-            Ui.Stretch(label.rectTransform, 2, 2, 1, 1);
+            TextMeshProUGUI label = Ui.Label(box, "", 12, Ui.Text, TextAlignmentOptions.Center);
+            hint.Button = b;
+            hint.Label = label;
+            hint.Turn = System.Array.IndexOf(drops, i);
+            hint.Index = i;
+            hint.Put(Spot(rects[i].center + cargo.centeringOffset, size), BoxSize(rects[i], size));
+            boxes.Add(hint);
+            Ui.Stretch(label.rectTransform, 1, 1, 0, 0);
             label.textWrappingMode = TextWrappingModes.Normal;
+            label.lineSpacing = -10;
+            hint.ShortName = NameFits(label, (hint.Turn + 1) + " " + def.unitName, box.sizeDelta - new Vector2(2, 0))
+                ? def.unitName : Initials(def.unitName);
+            // Small boxes: squeeze the letters together first, and only then make them smaller.
             label.enableAutoSizing = true;
-            label.fontSizeMin = 7;
-            label.fontSizeMax = 12;
+            label.characterWidthAdjustment = Squeeze;
+            label.fontSizeMin = SmallestName;
+            label.fontSizeMax = 13;
+            hint.Paint(Ui.BoxBg, hint.Turn);
         }
+    }
+
+    private const float SmallestName = 8f, Squeeze = 20f; // points, and percent
+
+    // Whether the text fits in the box at the smallest size, without breaking a word.
+    // Only right before the label sizes itself.
+    private static bool NameFits(TextMeshProUGUI label, string text, Vector2 box)
+    {
+        label.fontSize = SmallestName;
+        float width = box.x / (1f - Squeeze / 100f);
+        foreach (string word in text.Split(' '))
+            if (label.GetPreferredValues(word).x > width) return false;
+        return label.GetPreferredValues(text, width, 0f).y <= box.y;
+    }
+
+    // "Small Munitions Pallet" is SMP. A single word is cut short instead.
+    private static string Initials(string name)
+    {
+        string[] words = name.Split(new[] { ' ' }, System.StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length < 2) return name.Substring(0, Mathf.Min(3, name.Length));
+        string initials = "";
+        foreach (string word in words) initials += word[0];
+        return initials;
+    }
+
+    private static float Scale(Vector3 size)
+    {
+        return Mathf.Min(HoldLength / size.z, HoldWidth / size.x);
+    }
+
+    // The game measures x to the right and y to the nose, from the hold's rear left corner.
+    // The picture measures from its centre, with the nose to the right.
+    private static Vector2 Spot(Vector2 metres, Vector3 size)
+    {
+        return new Vector2(metres.y - size.z * 0.5f, size.x * 0.5f - metres.x) * Scale(size);
+    }
+
+    private static Vector2 Metres(Vector2 spot, Vector3 size)
+    {
+        spot /= Scale(size);
+        return new Vector2(size.x * 0.5f - spot.y, spot.x + size.z * 0.5f);
+    }
+
+    private static Vector2 BoxSize(Rect place, Vector3 size)
+    {
+        return new Vector2(place.height, place.width) * Scale(size) - new Vector2(2, 2);
     }
 
     private static void Middle(RectTransform rt, Vector2 position, Vector2 size)
@@ -492,9 +616,15 @@ internal class CargoPanel : MonoBehaviour
         rt.sizeDelta = size;
     }
 
-    private void EndLabel(string text, TextAlignmentOptions align)
+    // On its side, at the left (0) or right (1) edge.
+    private void EndLabel(string text, float side)
     {
-        Ui.Stretch(Ui.Label(hold, text, 10, Ui.Dim, align).rectTransform, 0, 0, 0, 0);
+        RectTransform rt = Ui.Label(hold, text, 10, Ui.Dim, TextAlignmentOptions.Center).rectTransform;
+        rt.anchorMin = rt.anchorMax = new Vector2(side, 0.5f);
+        rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.sizeDelta = new Vector2(60, EndWidth);
+        rt.anchoredPosition = new Vector2((0.5f - side) * EndWidth, 0);
+        rt.localEulerAngles = new Vector3(0, 0, 90);
     }
 
     private void BuildManifest(UnitCargo cargo, HashSet<UnitDefinition> addable)
@@ -540,6 +670,146 @@ internal class CargoPanel : MonoBehaviour
             Ui.TextButton(row, "-", Ui.Danger, ActCol, () => RemoveAt(last));
             Ui.TextButton(row, "+", Ui.Accent, ActCol, () => Add(def), addable.Contains(def));
         }
+    }
+
+    // ---------- dragging a box ----------
+
+    // The game packs the hold itself, so a box can only end up where some loading order puts it.
+    // While one is dragged the others move to the layout that letting go would give.
+
+    private static readonly Color HeldBg = new Color(0.20f, 0.42f, 0.27f, 0.85f);
+    private static readonly Color GhostBg = new Color(1f, 0.82f, 0.5f, 0.45f);
+
+    // How far the mouse must go before a press on a box is a drag and not a click. The event
+    // system's own limit is so short that a quick click often passes it.
+    private const float DragStart = 15f;
+
+    internal bool IsDrag(PointerEventData e)
+    {
+        Vector2 from, to;
+        return Pointer(e, e.pressPosition, out from) && Pointer(e, e.position, out to) && (to - from).magnitude >= DragStart;
+    }
+
+    internal bool Dragging { get { return dragged != null; } }
+
+    internal void HoverBox(HoldBox box)
+    {
+        if (dragged != null) return;
+        SetHint(box.UnitName + ": drop " + (box.Turn + 1) + " of " + boxes.Count + ". "
+            + (boxes.Count > 1 ? "Drag to move it, toward the tail to drop it sooner. " : "") + "Click to remove it.");
+    }
+
+    internal void StartDrag(HoldBox box, PointerEventData e)
+    {
+        UnitCargo cargo = CargoRef[cui];
+        if (dragged != null || dirty || cargo == null || !boxes.Contains(box)) return;
+        IReadOnlyList<UnitDefinition> units;
+        IReadOnlyList<Rect> rects;
+        Vector2 pointer;
+        if (!cargo.TryGetCargoRects(out units, out rects) || units.Count != boxes.Count) return;
+        if (!Pointer(e, e.pressPosition, out pointer)) return;
+
+        layouts = FindLayouts(units, cargo.CargoLimits.dimensions);
+        landing = layouts.Now;
+        foreach (HoldBox each in boxes) each.Slot = landing.Slots[each.Index];
+        choices = Choices(layouts, box.Slot);
+        dragged = box;
+        HideCard();
+        grab = ((RectTransform)box.transform).anchoredPosition - pointer;
+        ghost = Ui.Make("Landing", floor);
+        Ui.Background(ghost, GhostBg).raycastTarget = false;
+        ghost.SetSiblingIndex(1); // just above the floor
+        box.transform.SetAsLastSibling();
+        Drag(e);
+    }
+
+    internal void Drag(PointerEventData e)
+    {
+        UnitCargo cargo = CargoRef[cui];
+        Vector2 pointer;
+        if (dragged == null || cargo == null || !Pointer(e, e.position, out pointer)) return;
+        Vector3 size = cargo.CargoLimits.dimensions;
+        // Half of the box may stick out, so it can be pulled past the end of a full hold.
+        Vector2 half = new Vector2(size.z, size.x) * Scale(size) * 0.5f;
+        Vector2 spot = Vector2.Max(-half, Vector2.Min(half, pointer + grab));
+        RectTransform held = (RectTransform)dragged.transform;
+        dragged.Put(spot, held.sizeDelta);
+
+        int at;
+        Vector2 wanted = Metres(spot, size);
+        landing = layouts.Nearest(dragged.Slot, wanted, out at);
+        foreach (HoldBox box in boxes)
+        {
+            int slot = HoldLayouts.NewSlot(box.Slot, dragged.Slot, at);
+            box.Paint(box == dragged ? HeldBg : Ui.BoxBg, landing.Turns[slot]);
+            Vector2 to = Spot(landing.Places[slot].center, size);
+            if (box == dragged) Middle(ghost, to, held.sizeDelta);
+            else box.Slide(to);
+        }
+
+        int turn = landing.Turns[at], end = layouts.PastEnd(dragged.Slot, wanted);
+        string text = dragged.UnitName + " will be drop " + (turn + 1) + " of " + boxes.Count + ".";
+        if (end < 0 && turn > 0) text += " It can't go sooner: the game won't pack this load that way.";
+        else if (end > 0 && turn < boxes.Count - 1) text += " It can't go later: the game won't pack this load that way.";
+        else if (choices.Length == 0) text += " It lands on the yellow spot. Pull it past the tail to drop it as soon as possible.";
+        SetHint(text + choices);
+    }
+
+    // " With this load it can only be drop 2 or 6."
+    private static string Choices(HoldLayouts layouts, int slot)
+    {
+        List<int> turns = layouts.TurnsFor(slot);
+        if (!layouts.Complete || turns.Count == layouts.Now.Turns.Length) return "";
+        string text = "";
+        for (int i = 0; i < turns.Count; i++)
+            text += (i == 0 ? "" : i == turns.Count - 1 ? " or " : ", ") + (turns[i] + 1);
+        return " With this load it can only be drop " + text + ".";
+    }
+
+    internal void EndDrag()
+    {
+        if (dragged == null) return;
+        string load = landing.Load;
+        bool changed = load != layouts.Now.Load;
+        if (changed) Reload(layouts.Now.Load, load);
+        StopDrag();
+    }
+
+    internal void StopDrag()
+    {
+        if (dragged == null) return;
+        dragged = null;
+        layouts = null;
+        landing = null;
+        if (ghost != null) Destroy(ghost.gameObject);
+        ghost = null;
+        HideCard();
+        SetHint("");
+        dirty = true; // puts every box where the game has it
+    }
+
+    private bool Pointer(PointerEventData e, Vector2 screen, out Vector2 spot)
+    {
+        return RectTransformUtility.ScreenPointToLocalPointInRectangle(floor, screen, e.pressEventCamera, out spot);
+    }
+
+    private HoldLayouts FindLayouts(IReadOnlyList<UnitDefinition> units, Vector3 size)
+    {
+        dragTypes = new List<UnitDefinition>();
+        List<Vector2> sizes = new List<Vector2>();
+        char[] load = new char[units.Count];
+        for (int i = 0; i < load.Length; i++)
+        {
+            int type = dragTypes.IndexOf(units[i]);
+            if (type < 0)
+            {
+                type = dragTypes.Count;
+                dragTypes.Add(units[i]);
+                sizes.Add(new Vector2(units[i].width, units[i].length));
+            }
+            load[i] = (char)('A' + type);
+        }
+        return new HoldLayouts(sizes.ToArray(), size.x, size.z, new string(load));
     }
 
     private string InfoText(UnitDefinition def)
@@ -635,6 +905,23 @@ internal class CargoPanel : MonoBehaviour
         dirty = true;
     }
 
+    // Loads the same units again in another order.
+    private void Reload(string from, string to)
+    {
+        UnitCargo cargo = CargoRef[cui];
+        if (cargo == null) return;
+        List<UnitDefinition> before = new List<UnitDefinition>(cargo.GetCargoDefinitions());
+        // The new order is only good for the load it was made for.
+        if (before.Count != from.Length) return;
+        for (int i = 0; i < before.Count; i++)
+            if (dragTypes[from[i] - 'A'] != before[i]) return;
+        List<UnitDefinition> after = new List<UnitDefinition>();
+        foreach (char unit in to) after.Add(dragTypes[unit - 'A']);
+        if (Load(cargo, after)) return;
+        CargoManagerPlusPlugin.Log.LogWarning("Could not repack the hold in that order; nothing changed");
+        Load(cargo, before);
+    }
+
     private void Add(UnitDefinition def)
     {
         UnitCargo cargo = CargoRef[cui];
@@ -675,17 +962,76 @@ internal class CargoPanel : MonoBehaviour
     }
 }
 
-// One loaded unit in the hold layout. The box is a button that removes it. This adds the hint.
-internal class HoldBox : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
+// One loaded unit in the hold layout. Dragging the box moves the unit, clicking it removes it.
+internal class HoldBox : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, IBeginDragHandler, IDragHandler, IEndDragHandler
 {
     internal CargoPanel Panel;
     internal string UnitName;
+    internal string ShortName; // what the box has room for
+    internal Button Button;
+    internal TextMeshProUGUI Label;
+    internal int Index; // place in the load order
+    internal int Turn;  // place in the drop order, from 0
+    internal int Slot;  // place in the layouts, set when a drag starts
+    private Vector2 target;
     private bool over;
+
+    internal void Paint(Color color, int turn)
+    {
+        // All in one go: each change of colours starts a fade, and this runs on every mouse move.
+        ColorBlock colors = Button.colors;
+        colors.normalColor = colors.selectedColor = color;
+        // Red means a click removes it, which does not go for a box that is being dragged.
+        colors.highlightedColor = Panel.Dragging ? color : Ui.Danger;
+        colors.pressedColor = Panel.Dragging ? color : Color.Lerp(color, Color.white, 0.32f);
+        colors.fadeDuration = 0.06f;
+        Button.colors = colors;
+        Label.text = "<b><color=#ffd27f>" + (turn + 1) + "</color></b> " + ShortName;
+    }
+
+    internal void Put(Vector2 spot, Vector2 size)
+    {
+        RectTransform rt = (RectTransform)transform;
+        rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.anchoredPosition = target = spot;
+        rt.sizeDelta = size;
+    }
+
+    // Moves there over a moment, so it can be followed by eye.
+    internal void Slide(Vector2 spot) { target = spot; }
+
+    private void Update()
+    {
+        RectTransform rt = (RectTransform)transform;
+        if (rt.anchoredPosition != target)
+            rt.anchoredPosition = Vector2.MoveTowards(Vector2.Lerp(rt.anchoredPosition, target, 1f - Mathf.Exp(-14f * Time.unscaledDeltaTime)), target, 0.2f);
+    }
+
+    public void OnBeginDrag(PointerEventData e)
+    {
+        // Needed for the other two, but the drag only starts once the mouse has gone far enough.
+    }
+
+    public void OnDrag(PointerEventData e)
+    {
+        if (e.button != PointerEventData.InputButton.Left) return;
+        if (Panel.Dragging) Panel.Drag(e);
+        else if (Panel.IsDrag(e))
+        {
+            e.eligibleForClick = false; // letting go must not count as a click, which removes the unit
+            Panel.StartDrag(this, e);
+        }
+    }
+
+    public void OnEndDrag(PointerEventData e)
+    {
+        if (e.button == PointerEventData.InputButton.Left) Panel.EndDrag();
+    }
 
     public void OnPointerEnter(PointerEventData e)
     {
         over = true;
-        Panel.SetHint("Click to remove this " + UnitName + ".");
+        Panel.HoverBox(this);
     }
 
     public void OnPointerExit(PointerEventData e) { Leave(); }
@@ -695,7 +1041,7 @@ internal class HoldBox : MonoBehaviour, IPointerEnterHandler, IPointerExitHandle
 
     private void Leave()
     {
-        if (over) Panel.SetHint("");
+        if (over && !Panel.Dragging) Panel.SetHint("");
         over = false;
     }
 }
