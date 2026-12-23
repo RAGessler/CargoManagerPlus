@@ -13,7 +13,7 @@ The game's own menu, for comparison:
 - **Search** by unit name, code or category. Every word you type must match.
 - **Filter** by type: Supplies, Trucks, Light, Armored (including tanks), Artillery, Air def, Radar. Each button shows how many units match. A unit is listed under every type it fits (see [Categories](#categories)). "Airdrop only" hides units that cannot be airdropped. "Fits now" hides units that cannot be added right now.
 - **Sort** by clicking the Unit, Mass or Stock/Price column header. Click again to reverse.
-- **Add** a unit by clicking its row. The list shows every unit the hold could take when empty, using the game's own rules. Units that cannot be added right now, for lack of weight, floor space or stock, are dimmed. A mass in orange means the unit is too heavy for the weight left.
+- **Add** a unit by clicking its row. The list shows every unit the hold could take when empty, using the game's own rules. Units that cannot be added right now, for lack of weight, floor space, stock or a vehicle depot at the base, are greyed out and cannot be clicked. The reason is in orange: a mass too heavy for the weight left, "0 left" or "no depot". If nothing is orange, there is no floor space for it.
 - **Remove** a single unit by clicking its box in the hold layout, or with the − button in the Loaded list. The + button there adds another of the same unit. "Clear all" still empties the hold.
 - **See the hold** from above, to scale, with the nose to the right and every loaded unit in its place. The number on each box is its place in the drop order.
 - **Choose the drop order** by dragging boxes in the hold layout. Units nearest the tail drop first. See [Drop order](#drop-order).
@@ -22,7 +22,7 @@ The game's own menu, for comparison:
 - **Look into the hold** while managing cargo. The [MC-260 Chimera](https://github.com/Aryx3D/Aryx-MC260-Chimera) mod and the UH-90's front and rear bays have this view already. This adds it to the C-75, the VL-49 and the UH-90's full bay. Turn it off with `HoldCamera`.
 - The panel takes the place of the game's cargo menu. Drag it by its title bar, and it remembers where you put it. It stays above the loadout row, so the Manage Cargo button is always in reach. In multiplayer it opens behind the chat and kill feed: click it to bring it in front. Opening the chat puts it behind again.
 
-The last column shows how many of each vehicle the base has left, or "no limit" for supplies and in missions with unlimited cargo. With the Cargo Purchase mod installed it shows each unit's price instead. In the mission editor it shows the unit's value.
+The last column shows how many of each vehicle the base has left, or "no limit" for supplies and in missions with unlimited cargo. With the Cargo Purchase mod installed it shows each unit's price instead. At a base without a vehicle depot it says "no depot" for every vehicle. In the mission editor it shows the unit's value.
 
 Hover a box in the hold layout to see when it drops. A click removes it:
 
@@ -111,7 +111,8 @@ No SDK needed. The script checks that the game members the mod uses still exist,
 15. In multiplayer as a client, load and remove cargo, then take off: the host accepts it.
 16. Load several different units and drag a box toward the tail: the others move, the numbers change, and it lands on the yellow spot. Take off and drop the cargo: it drops in the numbered order.
 17. Click boxes quickly: each click removes a unit and none starts a drag.
-18. In multiplayer with messages over the panel, click the panel: it comes in front and works as normal. Open the chat: the panel goes behind it.
+18. Open the cargo menu at a base without a vehicle depot: vehicles are listed but dimmed, say "no depot" in orange and do nothing when clicked, and supplies can still be added. At a base with a depot, vehicles with none in stock are dimmed and say "0 left" in orange. "Fits now" hides both.
+19. In multiplayer with messages over the panel, click the panel: it comes in front and works as normal. Open the chat: the panel goes behind it.
 
 ## AI assistance
 

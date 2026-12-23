@@ -5,7 +5,7 @@ using BepInEx.Logging;
 using HarmonyLib;
 using UnityEngine;
 
-[BepInPlugin("ragessler.cargomanagerplus", "Cargo Manager Plus", "1.1.0")]
+[BepInPlugin("ragessler.cargomanagerplus", "Cargo Manager Plus", "1.2.0")]
 public class CargoManagerPlusPlugin : BaseUnityPlugin
 {
     internal static ManualLogSource Log;

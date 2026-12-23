@@ -15,9 +15,10 @@ internal static class Ui
     internal static readonly Color BoxBg = new Color(0.24f, 0.31f, 0.34f, 1f);
     internal static readonly Color Accent = new Color(0.30f, 0.62f, 0.40f, 1f);
     internal static readonly Color Danger = new Color(0.62f, 0.22f, 0.20f, 1f);
-    internal static readonly Color Warn = new Color(0.86f, 0.42f, 0.38f, 1f);
+    internal static readonly Color Warn = new Color(0.85f, 0.55f, 0.24f, 1f);
     internal static readonly Color Text = new Color(0.90f, 0.93f, 0.92f, 1f);
     internal static readonly Color Dim = new Color(0.60f, 0.66f, 0.66f, 1f);
+    internal static readonly Color Off = new Color(0.46f, 0.47f, 0.49f, 1f); // units that cannot be added now
 
     internal static TMP_FontAsset Font;
 
@@ -93,6 +94,25 @@ internal static class Ui
         t.textWrappingMode = TextWrappingModes.NoWrap;
         t.overflowMode = TextOverflowModes.Ellipsis;
         t.raycastTarget = false;
+        return t;
+    }
+
+    private static Material plain;
+    private static TMP_FontAsset plainFont;
+
+    // The game's font material makes text more than twice as bright, with a green glow, so greys come out
+    // light green. This draws the text in just the colour it was given.
+    internal static TextMeshProUGUI Plain(TextMeshProUGUI t)
+    {
+        if (plain == null || plainFont != t.font)
+        {
+            if (plain != null) UnityEngine.Object.Destroy(plain);
+            plain = new Material(t.font.material);
+            plain.SetColor("_FaceColor", Color.white);
+            plain.DisableKeyword("GLOW_ON");
+            plainFont = t.font;
+        }
+        t.fontSharedMaterial = plain;
         return t;
     }
 

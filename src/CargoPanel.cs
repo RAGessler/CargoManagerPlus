@@ -26,6 +26,7 @@ internal class CargoPanel : MonoBehaviour
     private const float Width = 460f;
     private const float EndWidth = 14f; // room for TAIL and NOSE beside the hold layout
     private const float HoldLength = Width - 16f - 2f * EndWidth, HoldWidth = 142f; // the most room the hold layout may take
+    private const float KeyRow = 15f, KeyHeight = 4f * KeyRow + 12f;
     private const float MassCol = 70f, InfoCol = 74f, ActCol = 26f, CountCol = 34f;
     private const string AirdropMark = "<color=#7fcf9f>^</color> ";
 
@@ -47,7 +48,7 @@ internal class CargoPanel : MonoBehaviour
     private CargoManagerUI cui;
     private RectTransform root;
     private TextMeshProUGUI massLabel, loadedLabel, hintLabel, emptyLabel;
-    private RectTransform chips, header, list, hold, manifest;
+    private RectTransform chips, header, list, hold, manifest, key;
     private Button airdropButton, roomButton, clearButton;
     private TMP_InputField searchField;
     private bool dirty = true, placed;
@@ -59,6 +60,7 @@ internal class CargoPanel : MonoBehaviour
     private bool infoLeaving, infoSettle;
     private float infoAt;
     private InfoMode infoMode;
+    private bool noDepot; // without a vehicle depot the base can load supplies but no vehicles
     private string hint = "";
 
     // The boxes in the hold, and the one being dragged with the layouts it can lead to.
@@ -92,11 +94,11 @@ internal class CargoPanel : MonoBehaviour
     internal void SetHint(string text)
     {
         hint = text ?? "";
-        if (hintLabel != null) hintLabel.text = hint.Length > 0 ? hint : DefaultHint;
+        if (hintLabel == null) return;
+        // The hint takes the place of the key while there is one.
+        hintLabel.text = hint;
+        key.gameObject.SetActive(hint.Length == 0);
     }
-
-    private const string DefaultHint = "Click to add. Drag a box in the hold to move it, click it to remove it. <color=#ffd27f>Numbers</color>: drop order, nearest the tail first. "
-        + "Dimmed: does not fit. Orange: too heavy. " + AirdropMark + "airdroppable";
 
     private void OnEnable()
     {
@@ -149,7 +151,7 @@ internal class CargoPanel : MonoBehaviour
         root = Ui.Make("CargoManagerPlus", cui.transform);
         root.anchorMin = root.anchorMax = new Vector2(1, 1);
         root.pivot = new Vector2(0, 1);
-        root.sizeDelta = new Vector2(Width, CargoManagerPlusPlugin.PanelHeight.Value + HoldWidth + 6);
+        root.sizeDelta = new Vector2(Width, CargoManagerPlusPlugin.PanelHeight.Value + HoldWidth + KeyHeight - 30);
         LayoutElement ignore = root.gameObject.AddComponent<LayoutElement>();
         ignore.ignoreLayout = true;
         Ui.Background(root, Ui.PanelBg);
@@ -212,14 +214,52 @@ internal class CargoPanel : MonoBehaviour
         manifest = Ui.Scroll(root, out scroll);
         Ui.Size(scroll, -1, 80, 1, 1f);
 
-        hintLabel = Ui.Label(root, DefaultHint, 11, Ui.Dim, TextAlignmentOptions.MidlineLeft);
+        RectTransform foot = Ui.Make("Foot", root);
+        Ui.Background(foot, Ui.FieldBg).raycastTarget = false;
+        Ui.Size(foot, -1, KeyHeight, 1, 0);
+        BuildKey(foot);
+        hintLabel = Ui.Label(foot, "", 12, Ui.Dim, TextAlignmentOptions.MidlineLeft);
+        Ui.Stretch(hintLabel.rectTransform, 8, 8, 4, 4);
         hintLabel.textWrappingMode = TextWrappingModes.Normal;
         hintLabel.enableAutoSizing = true;
         hintLabel.fontSizeMin = 8;
-        hintLabel.fontSizeMax = 11;
-        Ui.Size(hintLabel, -1, 36, 1, 0);
+        hintLabel.fontSizeMax = 12;
 
         card = new InfoCard(root, root); // inside the panel, so it comes to the front with it
+    }
+
+    // What the mouse does on the left, what the marks and colours mean on the right.
+    private void BuildKey(RectTransform foot)
+    {
+        key = Ui.Make("Key", foot);
+        Ui.Stretch(key, 8, 8, 6, 6);
+        KeyLine(0, false, "Click unit", Ui.Text, "Add it");
+        KeyLine(1, false, "Click box", Ui.Text, "Remove it");
+        KeyLine(2, false, "Drag box", Ui.Text, "Change drop order");
+        KeyLine(3, false, "Hover unit", Ui.Text, "See its stats");
+        KeyLine(0, true, "<color=#ffd27f>1 2 3</color>", Ui.Text, "Drop order, 1 drops first");
+        KeyLine(1, true, AirdropMark, Ui.Text, "Can be airdropped");
+        // These two are drawn the way the list draws them.
+        Ui.Plain(KeyLine(2, true, "Grey", Ui.Off, "Can't be added right now"));
+        Ui.Plain(KeyLine(3, true, "Orange", Ui.Warn, "Reason (no orange = no room)"));
+    }
+
+    private TextMeshProUGUI KeyLine(int row, bool right, string mark, Color color, string meaning)
+    {
+        const float RightHalf = 188f;
+        float left = right ? RightHalf : 0f, gap = right ? 48f : 70f, end = right ? Width - 32f : RightHalf;
+        TextMeshProUGUI label = Ui.Label(key, mark, 12, color, TextAlignmentOptions.MidlineLeft);
+        KeyPlace(label, row, left, gap);
+        KeyPlace(Ui.Plain(Ui.Label(key, meaning, 12, Ui.Dim, TextAlignmentOptions.MidlineLeft)), row, left + gap, end - left - gap);
+        return label;
+    }
+
+    private static void KeyPlace(TextMeshProUGUI label, int row, float left, float width)
+    {
+        RectTransform rt = label.rectTransform;
+        rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0, 1);
+        rt.anchoredPosition = new Vector2(left, -row * KeyRow);
+        rt.sizeDelta = new Vector2(width, KeyRow);
     }
 
     // ---------- in front of the messages ----------
@@ -311,14 +351,16 @@ internal class CargoPanel : MonoBehaviour
         infoMode = editor || hq == null ? InfoMode.None
             : CargoManagerPlusPlugin.ShowsPrice(hq) ? InfoMode.Price
             : InfoMode.Stock;
+        noDepot = !editor && airbase != null && !airbase.HasVehicleDepot();
 
         massLabel.text = UnitConverter.WeightReading(cargo.currentMass) + " / " + UnitConverter.WeightReading(cargo.CargoLimits.massLimit);
         Ui.Tint(airdropButton, airdropOnly ? Ui.Accent : Ui.RowBg);
         Ui.Tint(roomButton, roomOnly ? Ui.Accent : Ui.RowBg);
         SetHint(hint);
 
-        // Everything this hold could take when empty is listed. What cannot be added right now is dimmed.
-        List<UnitDefinition> all = Loadable(cargo, 0f, new Dictionary<VehicleDefinition, int>());
+        // Everything this hold could take when empty is listed, even with none in stock or no vehicle depot.
+        // What cannot be added right now is dimmed.
+        List<UnitDefinition> all = Listed(cargo);
         HashSet<UnitDefinition> addable = Addable(cargo);
         Dictionary<Category, int> counts = new Dictionary<Category, int>();
         List<UnitDefinition> shown = new List<UnitDefinition>();
@@ -399,7 +441,7 @@ internal class CargoPanel : MonoBehaviour
         infoSettle = true;
         try
         {
-            card.Show(infoUnit, infoMode == InfoMode.Price ? InfoText(infoUnit) : null);
+            card.Show(infoUnit, infoMode == InfoMode.Price ? UnitConverter.ValueReading(CargoManagerPlusPlugin.Price(infoUnit)) : null);
         }
         catch (System.Exception e) { CargoManagerPlusPlugin.Log.LogError(e); }
     }
@@ -498,12 +540,23 @@ internal class CargoPanel : MonoBehaviour
             Ui.Row(row, 2, 6);
             Ui.Size(row, -1, 24, 1, 0);
             // A unit that cannot be added now is dimmed rather than hidden, unless "Fits now" is on.
-            TextMeshProUGUI name = Ui.Label(row, (def.IsAirdroppable ? AirdropMark : "") + def.unitName, 13,
-                room ? Ui.Text : Ui.Dim, TextAlignmentOptions.MidlineLeft);
+            // What stops it is in orange: its mass, no stock or no depot.
+            Color quiet = room ? Ui.Dim : Ui.Off;
+            TextMeshProUGUI name = Ui.Label(row, (!def.IsAirdroppable ? "" : room ? AirdropMark : "^ ") + def.unitName, 13,
+                room ? Ui.Text : Ui.Off, TextAlignmentOptions.MidlineLeft);
             Ui.Size(name, -1, -1, 1, 0);
-            Ui.Size(Ui.Label(row, UnitConverter.WeightReading(def.mass), 12,
-                def.mass > weightLeft ? Ui.Warn : Ui.Dim, TextAlignmentOptions.MidlineRight), MassCol, -1, 0, 0);
-            Ui.Size(Ui.Label(row, InfoText(def), 12, Ui.Dim, TextAlignmentOptions.MidlineRight), InfoCol, -1, 0, 0);
+            TextMeshProUGUI mass = Ui.Label(row, UnitConverter.WeightReading(def.mass), 12,
+                def.mass > weightLeft ? Ui.Warn : quiet, TextAlignmentOptions.MidlineRight);
+            Ui.Size(mass, MassCol, -1, 0, 0);
+            TextMeshProUGUI info = Ui.Label(row, InfoText(def), 12,
+                NeedsDepot(def) || OutOfStock(def) ? Ui.Warn : quiet, TextAlignmentOptions.MidlineRight);
+            Ui.Size(info, InfoCol, -1, 0, 0);
+            if (!room)
+            {
+                Ui.Plain(name);
+                Ui.Plain(mass);
+                Ui.Plain(info);
+            }
             Ui.Size(Ui.Label(row, room ? "+" : "", 16, Ui.Accent, TextAlignmentOptions.Center), ActCol, -1, 0, 0);
         }
     }
@@ -814,6 +867,7 @@ internal class CargoPanel : MonoBehaviour
 
     private string InfoText(UnitDefinition def)
     {
+        if (NeedsDepot(def)) return "no depot";
         switch (infoMode)
         {
             case InfoMode.Price: return UnitConverter.ValueReading(CargoManagerPlusPlugin.Price(def));
@@ -826,6 +880,7 @@ internal class CargoPanel : MonoBehaviour
 
     private float SortValue(UnitDefinition def)
     {
+        if (NeedsDepot(def)) return -1f; // kept together, below everything that has a number
         switch (infoMode)
         {
             case InfoMode.Price: return CargoManagerPlusPlugin.Price(def);
@@ -834,6 +889,18 @@ internal class CargoPanel : MonoBehaviour
                 return v == null || Unlimited() ? float.MaxValue : StockLeft(v);
             default: return def.value;
         }
+    }
+
+    private bool NeedsDepot(UnitDefinition def)
+    {
+        return noDepot && def is VehicleDefinition;
+    }
+
+    // Only when the panel shows stock: Cargo Purchase sells units whatever the stock is.
+    private bool OutOfStock(UnitDefinition def)
+    {
+        VehicleDefinition v = def as VehicleDefinition;
+        return infoMode == InfoMode.Stock && v != null && !Unlimited() && StockLeft(v) <= 0;
     }
 
     // Supplies are never limited, and a mission can lift the limit on vehicles too.
@@ -883,18 +950,24 @@ internal class CargoPanel : MonoBehaviour
         return false;
     }
 
-    private List<UnitDefinition> Loadable(UnitCargo cargo, float mass, Dictionary<VehicleDefinition, int> requested)
+    // What the empty hold could take, by kind of unit, size and weight alone. FitMethod starts from the
+    // same check, but then leaves out vehicles that are out of stock or have no depot.
+    private static List<UnitDefinition> Listed(UnitCargo cargo)
     {
         List<UnitDefinition> units = new List<UnitDefinition>();
-        FitMethod.Invoke(null, new object[] { cargo.CargoLimits, mass, AirbaseRef[cui], requested, units });
+        foreach (UnitDefinition def in Encyclopedia.Lookup.Values)
+            if (CargoManagerUI.AllowedAndFits(cargo.CargoLimits, 0f, def)) units.Add(def);
         return units;
     }
 
-    // What can be added right now: within the weight, stock and floor space that are left.
+    // What can be added right now: from a base with a depot for vehicles, and within the weight, stock
+    // and floor space that are left.
     private HashSet<UnitDefinition> Addable(UnitCargo cargo)
     {
+        List<UnitDefinition> fit = new List<UnitDefinition>();
+        FitMethod.Invoke(null, new object[] { cargo.CargoLimits, cargo.currentMass, AirbaseRef[cui], RequestedRef[cui], fit });
         HashSet<UnitDefinition> units = new HashSet<UnitDefinition>();
-        foreach (UnitDefinition def in Loadable(cargo, cargo.currentMass, RequestedRef[cui]))
+        foreach (UnitDefinition def in fit)
             if (HasRoom(cargo, def)) units.Add(def);
         return units;
     }
