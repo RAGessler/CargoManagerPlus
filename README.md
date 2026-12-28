@@ -10,7 +10,7 @@ The game's own menu, for comparison:
 
 ## Features
 
-- **Search** by unit name, code or category. Every word you type must match.
+- **Search** by unit name, code or category. Every word you type must match. While you type, the keyboard does nothing else, so T does not open the chat.
 - **Filter** by type: Supplies, Trucks, Light, Armored (including tanks), Artillery, Air def, Radar. Each button shows how many units match. A unit is listed under every type it fits (see [Categories](#categories)). "Airdrop only" hides units that cannot be airdropped. "Fits now" hides units that cannot be added right now.
 - **Sort** by clicking the Unit, Mass or Stock/Price column header. Click again to reverse.
 - **Add** a unit by clicking its row. The list shows every unit the hold could take when empty, using the game's own rules. Units that cannot be added right now, for lack of weight, floor space, stock or a vehicle depot at the base, are greyed out and cannot be clicked. The reason is in orange: a mass too heavy for the weight left, "0 left" or "no depot". If nothing is orange, there is no floor space for it.

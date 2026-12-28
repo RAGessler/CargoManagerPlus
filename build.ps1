@@ -26,10 +26,13 @@ Test-Member WeaponSelector hardpointSet
 Test-Member WeaponSelector cargoManagerUI
 Test-Member UnitCargo rectPacker
 Test-Member RectPacker Insert "width,height"
+Test-Member InputFieldChecker InsideInputField
+Test-Member GameplayUI set_AllowPauseKeybind
+Test-Member GameManager playerInput
 $module.Dispose()
 
 $refs = @('mscorlib', 'netstandard', 'System', 'System.Core', 'UnityEngine', 'UnityEngine.CoreModule', 'UnityEngine.UI',
-    'UnityEngine.UIModule', 'UnityEngine.InputLegacyModule', 'UnityEngine.TextRenderingModule', 'Unity.TextMeshPro', 'Assembly-CSharp', 'Mirage' |
+    'UnityEngine.UIModule', 'UnityEngine.InputLegacyModule', 'UnityEngine.TextRenderingModule', 'Unity.TextMeshPro', 'Assembly-CSharp', 'Mirage', 'Rewired_Core' |
     ForEach-Object { "$managed\$_.dll" }) + "$Game\BepInEx\core\BepInEx.dll", "$Game\BepInEx\core\0Harmony.dll"
 New-Item -ItemType Directory -Force "$PSScriptRoot\dist" | Out-Null
 & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /noconfig /nostdlib+ /target:library `

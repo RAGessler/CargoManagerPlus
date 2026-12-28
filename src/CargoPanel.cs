@@ -51,6 +51,7 @@ internal class CargoPanel : MonoBehaviour
     private RectTransform chips, header, list, hold, manifest, key;
     private Button airdropButton, roomButton, clearButton;
     private TMP_InputField searchField;
+    private readonly TypingGuard typing = new TypingGuard();
     private bool dirty = true, placed;
     private Canvas front; // only while the panel is in front of the chat and kill feed
     private ChatBox chat;
@@ -110,6 +111,7 @@ internal class CargoPanel : MonoBehaviour
     {
         if (card != null) HideCard();
         StopDrag();
+        typing.Release(); // the menu can close with the search box still in use
     }
 
     private void OnDestroy()
@@ -120,6 +122,7 @@ internal class CargoPanel : MonoBehaviour
     private void LateUpdate()
     {
         if (root == null) return;
+        typing.Update(searchField.isFocused);
         // Boxes are rebuilt on a refresh, so it waits while one is being dragged.
         if (dirty && dragged == null)
         {
